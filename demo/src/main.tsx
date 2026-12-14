@@ -165,6 +165,7 @@ function DemoApp() {
   const muted = useVideoSelector((s) => s.muted);
   const isPiP = useVideoSelector((s) => s.isPiP);
   const activeSlotId = useVideoSelector((s) => s.activeSlotId);
+  const leavingSlotId = useVideoSelector((s) => s.leavingSlotId);
   const pinnedSlotId = useVideoSelector((s) => s.pinnedSlotId);
 
   const [route, setRoute] = useState<Route>("lesson");
@@ -183,7 +184,8 @@ function DemoApp() {
     setRoute(next);
   };
 
-  const showMiniDock = activeSlotId === "mini-player" || route === "split";
+  const showMiniDock =
+    activeSlotId === "mini-player" || (route === "split" && leavingSlotId !== "mini-player");
 
   return (
     <div className="page">

@@ -69,7 +69,7 @@ describe("reparentVideoElement", () => {
     (hostB as HTMLElement & { moveBefore?: typeof moveBeforeSpy }).moveBefore = moveBeforeSpy;
 
     const result = reparentVideoElement(video, hostB);
-    expect(result).toEqual({ moved: true, usedMoveBefore: true });
+    expect(result).toEqual({ moved: true, usedMoveBefore: true, isFlying: false });
     expect(moveBeforeSpy).toHaveBeenCalledTimes(1);
     expect(video.parentNode).toBe(hostB);
 
@@ -84,7 +84,7 @@ describe("reparentVideoElement", () => {
     hostA.appendChild(video);
 
     const result = reparentVideoElement(video, hostB);
-    expect(result).toEqual({ moved: true, usedMoveBefore: false });
+    expect(result).toEqual({ moved: true, usedMoveBefore: false, isFlying: false });
     expect(video.parentNode).toBe(hostB);
   });
 });

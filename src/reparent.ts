@@ -7,11 +7,14 @@ export interface ReparentOptions {
   animate?: boolean;
   /** Flight duration in ms (default: 360) */
   durationMs?: number;
+  /** Invoked when the FLIP flight finishes or cancels */
+  onFlightEnd?: () => void;
 }
 
 export interface ReparentResult {
   moved: boolean;
   usedMoveBefore: boolean;
+  isFlying: boolean;
 }
 
 function prefersReducedMotion(): boolean {
@@ -38,7 +41,7 @@ export function reparentVideoElement(
   options: ReparentOptions = {},
 ): ReparentResult {
   if (video.parentNode === target) {
-    return { moved: false, usedMoveBefore: false };
+    return { moved: false, usedMoveBefore: false, isFlying: false };
   }
 
   const shouldAnimate = Boolean(options.animate) && !prefersReducedMotion();
@@ -64,6 +67,7 @@ export function reparentVideoElement(
   }
 
   // FLIP flight: smoothly glide the live <video> from previous slot rect to new slot rect
+  let isFlying = false;
   if (firstRect && typeof video.animate === "function") {
     const lastRect = measureVisibleRect(video);
     if (lastRect) {
@@ -76,6 +80,7 @@ export function reparentVideoElement(
         Math.abs(dx) > 4 || Math.abs(dy) > 4 || Math.abs(sx - 1) > 0.03 || Math.abs(sy - 1) > 0.03;
 
       if (meaningfulMove) {
+        isFlying = true;
         // Temporarily unclip immediate slot wrappers during flight so the flying video stays visible
         const slotOuter = target.parentElement;
         const dockAncestor = slotOuter?.closest?.("[data-video-teleport-unclip]") as HTMLElement | null;
@@ -112,7 +117,10 @@ export function reparentVideoElement(
           },
         );
 
+        let settled = false;
         const restore = () => {
+          if (settled) return;
+          settled = true;
           if (slotOuter) {
             slotOuter.style.overflow = prevSlotOverflow;
             slotOuter.style.zIndex = prevSlotZ;
@@ -120,6 +128,7 @@ export function reparentVideoElement(
           if (dockAncestor) {
             dockAncestor.style.overflow = prevDockOverflow;
           }
+          options.onFlightEnd?.();
         };
         anim.onfinish = restore;
         anim.oncancel = restore;
@@ -127,5 +136,5 @@ export function reparentVideoElement(
     }
   }
 
-  return { moved: true, usedMoveBefore };
+  return { moved: true, usedMoveBefore, isFlying };
 }

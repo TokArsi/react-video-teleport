@@ -145,6 +145,12 @@ body {
   width: 100%;
   aspect-ratio: 16 / 9;
   background: #141413;
+  transition: background 180ms ease;
+}
+
+.hero-slot[data-video-slot-leaving="true"],
+.mini-slot[data-video-slot-leaving="true"] {
+  background: var(--surface-subtle);
 }
 
 .slot-fallback {

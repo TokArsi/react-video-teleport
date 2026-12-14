@@ -9,6 +9,8 @@ export interface VideoPlaybackState {
   playbackRate: number;
   isPiP: boolean;
   activeSlotId: string | null;
+  leavingSlotId: string | null;
+  isTeleporting: boolean;
   pinnedSlotId: string | null;
   mountedSlotIds: string[];
   teleportCount: number;

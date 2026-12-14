@@ -97,6 +97,8 @@ export function VideoTeleportProvider({
       playbackRate: 1,
       isPiP: false,
       activeSlotId: null,
+      leavingSlotId: null,
+      isTeleporting: false,
       pinnedSlotId: null,
       mountedSlotIds: [],
       teleportCount: 0,
@@ -104,6 +106,8 @@ export function VideoTeleportProvider({
     });
   }
   const store = storeRef.current;
+
+  const flightSeqRef = useRef(0);
 
   const syncSlotAttachment = useCallback(() => {
     const video = videoRef.current;
@@ -115,9 +119,18 @@ export function VideoTeleportProvider({
     const nextSlotId = targetSlot ? targetSlot.id : null;
     const prevSlotId = activeSlotIdRef.current;
 
-    const { moved, usedMoveBefore } = reparentVideoElement(video, targetContainer, {
+    const flightToken = ++flightSeqRef.current;
+    const { moved, usedMoveBefore, isFlying } = reparentVideoElement(video, targetContainer, {
       animate: animateTeleport && Boolean(targetSlot) && prevSlotId !== null,
       durationMs: teleportDurationMs,
+      onFlightEnd: () => {
+        if (flightSeqRef.current !== flightToken) return;
+        store.setState((prev) =>
+          prev.isTeleporting || prev.leavingSlotId !== null
+            ? { ...prev, isTeleporting: false, leavingSlotId: null }
+            : prev,
+        );
+      },
     });
     const mountedSlotIds = [...slotsRef.current.keys()];
 
@@ -129,6 +142,8 @@ export function VideoTeleportProvider({
       store.setState((prev) => ({
         ...prev,
         activeSlotId: nextSlotId,
+        leavingSlotId: isFlying ? prevSlotId : null,
+        isTeleporting: isFlying,
         pinnedSlotId: pinnedSlotIdRef.current,
         mountedSlotIds,
         teleportCount: prevSlotId !== nextSlotId ? prev.teleportCount + 1 : prev.teleportCount,
@@ -388,8 +403,10 @@ export function VideoSlot({
   ...divProps
 }: VideoSlotProps): React.JSX.Element {
   const { registerSlot, unregisterSlot } = useVideoActions();
-  // Narrow subscription: <VideoSlot> NEVER re-renders on timeupdate, volume, or playback ticks
+  // Narrow subscriptions: <VideoSlot> NEVER re-renders on timeupdate, volume, or playback ticks
   const isActive = useVideoSelector((s) => s.activeSlotId === id);
+  // Suppress fallback on the source slot while the <video> is actively flying away from it
+  const isLeaving = useVideoSelector((s) => s.leavingSlotId === id);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -404,10 +421,11 @@ export function VideoSlot({
       {...divProps}
       data-video-slot={id}
       data-video-slot-active={isActive ? "true" : "false"}
+      data-video-slot-leaving={isLeaving ? "true" : "false"}
       style={{ position: "relative", overflow: "hidden", ...style }}
     >
       <div ref={hostRef} style={{ width: "100%", height: "100%" }} />
-      {!isActive && fallback ? (
+      {!isActive && !isLeaving && fallback ? (
         <div
           style={{
             position: "absolute",
