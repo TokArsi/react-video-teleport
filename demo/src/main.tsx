@@ -1,55 +1,105 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { VideoSlot, VideoTeleportProvider, useVideoTeleport } from "../../src/index.js";
+import {
+  VideoSlot,
+  VideoTeleportProvider,
+  useVideoActions,
+  useVideoSelector,
+} from "../../src/index.js";
+import "./styles.css";
 
 /**
- * Generates an offline, zero-CORS animated MediaStream with a live frame counter
- * so visitors can visually prove that teleporting <video> across routes never reloads
- * or drops playback state.
+ * Generates an understated studio-style synthetic video MediaStream with a live
+ * SMPTE timecode and frame counter so visitors can verify zero stream resets
+ * during DOM teleportation without relying on external video hosts.
  */
-function createSyntheticVideoStream(): { stream: MediaStream; stop: () => void } {
+function createStudioStream(): { stream: MediaStream; stop: () => void } {
   const canvas = document.createElement("canvas");
-  canvas.width = 960;
-  canvas.height = 540;
+  canvas.width = 1280;
+  canvas.height = 720;
   const ctx = canvas.getContext("2d")!;
   let frame = 0;
-  const startTime = performance.now();
+  const start = performance.now();
   let rafId = 0;
+
+  const formatTimecode = (ms: number) => {
+    const totalSec = Math.floor(ms / 1000);
+    const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+    const secs = String(totalSec % 60).padStart(2, "0");
+    const centis = String(Math.floor((ms % 1000) / 10)).padStart(2, "0");
+    return `00:${mins}:${secs}.${centis}`;
+  };
 
   const draw = () => {
     frame += 1;
-    const elapsedSec = ((performance.now() - startTime) / 1000).toFixed(2);
-    const hue = (frame * 0.7) % 360;
+    const elapsedMs = performance.now() - start;
 
-    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    grad.addColorStop(0, `hsl(${hue}, 65%, 18%)`);
-    grad.addColorStop(1, `hsl(${(hue + 60) % 360}, 70%, 10%)`);
-    ctx.fillStyle = grad;
+    // Charcoal studio surface
+    ctx.fillStyle = "#141413";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Animated wave
-    ctx.strokeStyle = `hsla(${(hue + 140) % 360}, 90%, 65%, 0.75)`;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    for (let x = 0; x <= canvas.width; x += 12) {
-      const y = 270 + Math.sin(x * 0.014 + frame * 0.06) * 70 + Math.cos(x * 0.007 - frame * 0.04) * 35;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    // Subtle architectural grid
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+    ctx.lineWidth = 1;
+    for (let x = 80; x < canvas.width; x += 80) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
     }
-    ctx.stroke();
+    for (let y = 80; y < canvas.height; y += 80) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
 
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "700 42px system-ui, sans-serif";
-    ctx.fillText("LIVE PERSISTENT <video> STREAM", 48, 96);
+    // Top metadata bar
+    ctx.fillStyle = "#dc2626";
+    ctx.beginPath();
+    ctx.arc(64, 62, 6, 0, Math.PI * 2);
+    ctx.fill();
 
-    ctx.fillStyle = "#93c5fd";
-    ctx.font = "600 32px ui-monospace, monospace";
-    ctx.fillText(`Frame: #${String(frame).padStart(5, "0")}   Elapsed: ${elapsedSec}s`, 48, 156);
+    ctx.fillStyle = "#a1a1aa";
+    ctx.font = "500 20px ui-monospace, Menlo, monospace";
+    ctx.fillText("SINGLE DOM <video> NODE", 84, 69);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "400 22px system-ui, sans-serif";
-    ctx.fillText("Switch pages or pin mini-player — zero stream reload, exact same DOM node.", 48, 490);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#e4e4e7";
+    ctx.fillText(`FRAME ${String(frame).padStart(5, "0")}`, canvas.width - 64, 69);
+    ctx.textAlign = "left";
+
+    // Center editorial title & SMPTE clock
+    ctx.fillStyle = "#fafaf9";
+    ctx.font = "600 54px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+    ctx.fillText("Atomic DOM Reparenting", 64, 290);
+
+    ctx.fillStyle = "#a1a1aa";
+    ctx.font = "400 26px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+    ctx.fillText("Switch views or dock into the mini-player — playback never resets.", 64, 342);
+
+    ctx.fillStyle = "#f4f4f5";
+    ctx.font = "500 68px ui-monospace, Menlo, monospace";
+    ctx.fillText(formatTimecode(elapsedMs), 64, 460);
+
+    // Calm moving scrubber bar at bottom
+    const barX = 64;
+    const barY = 630;
+    const barW = canvas.width - 128;
+    const progress = (elapsedMs % 15000) / 15000;
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = "#fafaf9";
+    ctx.fillRect(barX, barY, barW * progress, 4);
+
+    // Subtle audio-like bars on right
+    for (let i = 0; i < 18; i++) {
+      const h = 10 + Math.abs(Math.sin(frame * 0.08 + i * 0.6)) * 32;
+      ctx.fillStyle = "rgba(244, 244, 245, 0.28)";
+      ctx.fillRect(canvas.width - 64 - i * 10, 456 - h, 4, h);
+    }
 
     rafId = requestAnimationFrame(draw);
   };
@@ -67,127 +117,191 @@ function createSyntheticVideoStream(): { stream: MediaStream; stop: () => void }
 
 type Route = "lesson" | "catalog" | "split";
 
-function DemoWorkspace() {
-  const { state, setMediaStream, togglePlay, toggleMute, togglePiP, pinSlot } = useVideoTeleport();
+const LESSONS = [
+  { num: "01", title: "Why createPortal pauses media elements", desc: "Remove + insert cycles reset browser playback pipelines.", duration: "08:14" },
+  { num: "02", title: "Atomic reparenting with Element.moveBefore", desc: "Moving a connected <video> across parents without tearing down frames.", duration: "11:40" },
+  { num: "03", title: "Zero-rerender slots via useSyncExternalStore", desc: "Isolating 4Hz timeupdate ticks away from layout slots.", duration: "09:25" },
+  { num: "04", title: "Attaching hls.js through onVideoReady", desc: "Keeping one adaptive stream alive across SPA routes.", duration: "12:05" },
+];
+
+function TelemetryStrip() {
+  const activeSlotId = useVideoSelector((s) => s.activeSlotId);
+  const teleportCount = useVideoSelector((s) => s.teleportCount);
+  const usedAtomic = useVideoSelector((s) => s.lastMoveUsedAtomicApi);
+
+  return (
+    <div className="telemetry">
+      <span className="telemetry-item">
+        <span className="live-dot" />
+        slot: <strong>{activeSlotId ?? "parked"}</strong>
+      </span>
+      <span className="telemetry-item">
+        teleports: <strong>{teleportCount}</strong>
+      </span>
+      <span className="telemetry-item">
+        method: <strong>{usedAtomic ? "moveBefore" : "appendChild"}</strong>
+      </span>
+    </div>
+  );
+}
+
+function DemoApp() {
+  const actions = useVideoActions();
+  const isPlaying = useVideoSelector((s) => s.isPlaying);
+  const muted = useVideoSelector((s) => s.muted);
+  const isPiP = useVideoSelector((s) => s.isPiP);
+  const activeSlotId = useVideoSelector((s) => s.activeSlotId);
+  const pinnedSlotId = useVideoSelector((s) => s.pinnedSlotId);
+
   const [route, setRoute] = useState<Route>("lesson");
 
   useEffect(() => {
-    const { stream, stop } = createSyntheticVideoStream();
-    setMediaStream(stream, { autoplay: true });
+    const { stream, stop } = createStudioStream();
+    actions.setMediaStream(stream, { autoplay: true });
     return () => {
-      setMediaStream(null);
+      actions.setMediaStream(null);
       stop();
     };
-  }, [setMediaStream]);
+  }, [actions]);
 
-  const btnStyle = (active: boolean): React.CSSProperties => ({
-    padding: "8px 14px",
-    borderRadius: 8,
-    border: active ? "1px solid #60a5fa" : "1px solid #334155",
-    background: active ? "#1d4ed8" : "#1e293b",
-    color: "#f8fafc",
-    cursor: "pointer",
-    fontWeight: 600,
-    fontSize: 13,
-  });
+  const navigate = (next: Route) => {
+    actions.pinSlot(null);
+    setRoute(next);
+  };
 
   return (
-    <div style={{ maxWidth: 980, margin: "0 auto", padding: "28px 20px 120px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22 }}>react-video-teleport</h1>
-          <p style={{ margin: "4px 0 0", color: "#94a3b8", fontSize: 14 }}>
-            Active slot: <strong style={{ color: "#60a5fa" }}>{state.activeSlotId ?? "parked"}</strong> &middot; Teleports:{" "}
-            <strong>{state.teleportCount}</strong> &middot; Atomic <code>moveBefore</code>:{" "}
-            <strong>{state.lastMoveUsedAtomicApi ? "yes" : "fallback"}</strong>
-          </p>
+    <div className="page">
+      <header className="topbar">
+        <div className="brand">
+          <h1 className="brand-title">
+            <a href="https://github.com/TokArsi/react-video-teleport" target="_blank" rel="noreferrer">
+              react-video-teleport
+            </a>
+            <span className="version-tag">v0.2.0</span>
+          </h1>
+          <p className="brand-sub">Persistent &lt;video&gt; DOM teleportation across React slots</p>
         </div>
 
-        <nav style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button style={btnStyle(route === "lesson")} onClick={() => { pinSlot(null); setRoute("lesson"); }}>
-            1. Lesson Page (Hero)
+        <nav className="segmented" aria-label="View mode">
+          <button data-active={route === "lesson"} onClick={() => navigate("lesson")}>
+            Lesson
           </button>
-          <button style={btnStyle(route === "catalog")} onClick={() => { pinSlot(null); setRoute("catalog"); }}>
-            2. Browse Catalog (Mini-Player)
+          <button data-active={route === "catalog"} onClick={() => navigate("catalog")}>
+            Courses
           </button>
-          <button style={btnStyle(route === "split")} onClick={() => { pinSlot(null); setRoute("split"); }}>
-            3. Split View (Pin Toggle)
+          <button data-active={route === "split"} onClick={() => navigate("split")}>
+            Side by side
           </button>
         </nav>
       </header>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
-        <button style={btnStyle(false)} onClick={() => void togglePlay()}>
-          {state.isPlaying ? "Pause" : "Play"}
-        </button>
-        <button style={btnStyle(false)} onClick={toggleMute}>
-          {state.muted ? "Unmute" : "Mute"}
-        </button>
-        <button style={btnStyle(false)} onClick={() => void togglePiP()}>
-          {state.isPiP ? "Exit PiP" : "Picture-in-Picture"}
-        </button>
-        {route === "split" && (
-          <button
-            style={btnStyle(state.pinnedSlotId === "mini-player")}
-            onClick={() => pinSlot(state.pinnedSlotId === "mini-player" ? null : "mini-player")}
-          >
-            {state.pinnedSlotId === "mini-player" ? "Unpin -> Return to Hero" : "Pin to Mini-Player"}
-          </button>
-        )}
-      </div>
-
       {(route === "lesson" || route === "split") && (
-        <section style={{ marginBottom: 24 }}>
-          <h2 style={{ fontSize: 16, marginBottom: 10, color: "#cbd5e1" }}>Lesson Hero Slot (priority=10)</h2>
-          <VideoSlot
-            id="lesson-hero"
-            priority={10}
-            style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: 14, background: "#0f172a", border: "1px solid #334155" }}
-            fallback={
-              <span style={{ color: "#94a3b8", fontSize: 14 }}>
-                Video is currently playing in Mini-Player — click &ldquo;Unpin&rdquo; to bring it back here.
-              </span>
-            }
-          />
-        </section>
+        <>
+          <div className="stage-card">
+            <VideoSlot
+              id="lesson-hero"
+              priority={10}
+              className="hero-slot"
+              fallback={
+                <div className="slot-fallback">
+                  <span>Playing in the floating mini-player</span>
+                  <button className="btn" onClick={() => actions.pinSlot(null)}>
+                    Return video here
+                  </button>
+                </div>
+              }
+            />
+
+            <div className="control-bar">
+              <div className="control-group">
+                <button className="btn btn-primary" onClick={() => void actions.togglePlay()}>
+                  {isPlaying ? "Pause" : "Play"}
+                </button>
+                <button className="btn" onClick={actions.toggleMute}>
+                  {muted ? "Unmute" : "Mute"}
+                </button>
+                <button className="btn" onClick={() => void actions.togglePiP()}>
+                  {isPiP ? "Exit PiP" : "PiP"}
+                </button>
+                {route === "split" && (
+                  <button
+                    className="btn"
+                    onClick={() => actions.pinSlot(pinnedSlotId === "mini-player" ? null : "mini-player")}
+                  >
+                    {pinnedSlotId === "mini-player" ? "Dock to hero" : "Send to mini-player"}
+                  </button>
+                )}
+              </div>
+
+              <TelemetryStrip />
+            </div>
+          </div>
+
+          <div className="lesson-notes">
+            <div className="note-box">
+              <h3>Try switching to “Courses”</h3>
+              <p>
+                The hero slot unmounts and the exact same <code>&lt;video&gt;</code> node automatically moves to the
+                lower-priority mini-player in the corner — watch the frame counter keep ticking without a hiccup.
+              </p>
+            </div>
+            <div className="note-box">
+              <h3>Zero slot re-renders</h3>
+              <p>
+                Each <code>&lt;VideoSlot&gt;</code> subscribes only to <code>activeSlotId === id</code> via{" "}
+                <code>useSyncExternalStore</code>, so playback ticks never re-render your layout.
+              </p>
+            </div>
+          </div>
+        </>
       )}
 
       {route === "catalog" && (
-        <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
-          {["React 19 Architecture", "Next.js SSR & Caching", "Web Components Isolation", "AI-Native DevEx & MCP"].map((title) => (
-            <div key={title} style={{ padding: 18, borderRadius: 12, background: "#111827", border: "1px solid #1f2937" }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>{title}</h3>
-              <p style={{ margin: 0, color: "#94a3b8", fontSize: 13 }}>
-                Notice the floating mini-player in the bottom-right corner continues without resetting frames.
-              </p>
-            </div>
-          ))}
+        <section>
+          <div className="catalog-header">
+            <h2>Course Curriculum</h2>
+            <span>Click any lesson to dock the video back to hero</span>
+          </div>
+          <div className="catalog-list">
+            {LESSONS.map((lesson) => (
+              <div key={lesson.num} className="catalog-row" onClick={() => navigate("lesson")}>
+                <span className="catalog-num">{lesson.num}</span>
+                <div className="catalog-info">
+                  <h3>{lesson.title}</h3>
+                  <p>{lesson.desc}</p>
+                </div>
+                <span className="catalog-meta">{lesson.duration}</span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
-      {/* Persistent floating mini-player slot (lower priority = 1) */}
       <aside
+        className="mini-dock"
         style={{
-          position: "fixed",
-          right: 20,
-          bottom: 20,
-          width: 300,
-          borderRadius: 12,
-          overflow: "hidden",
-          boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
-          border: "1px solid #334155",
-          background: "#0f172a",
-          display: state.activeSlotId === "mini-player" || route === "split" ? "block" : "none",
+          display: activeSlotId === "mini-player" || route === "split" ? "block" : "none",
         }}
       >
-        <div style={{ padding: "6px 10px", fontSize: 12, color: "#94a3b8", borderBottom: "1px solid #1e293b" }}>
-          Floating Mini-Player Slot (priority=1)
+        <div className="mini-header">
+          <span className="mini-header-left">
+            <span className="live-dot" />
+            Mini-player
+          </span>
+          <div className="mini-actions">
+            <button className="mini-icon-btn" onClick={() => void actions.togglePlay()}>
+              {isPlaying ? "Pause" : "Play"}
+            </button>
+            <button className="mini-icon-btn" onClick={() => navigate("lesson")}>
+              Expand
+            </button>
+          </div>
         </div>
         <VideoSlot
           id="mini-player"
           priority={1}
-          style={{ width: "100%", aspectRatio: "16 / 9", background: "#020617" }}
-          fallback={<span style={{ color: "#64748b", fontSize: 12 }}>Docked in Hero</span>}
+          className="mini-slot"
+          fallback={<div className="slot-fallback">Docked in lesson view</div>}
         />
       </aside>
     </div>
@@ -197,7 +311,7 @@ function DemoWorkspace() {
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <VideoTeleportProvider initialMuted>
-      <DemoWorkspace />
+      <DemoApp />
     </VideoTeleportProvider>
   </React.StrictMode>,
 );
