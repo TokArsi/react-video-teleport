@@ -52,6 +52,10 @@ export interface VideoTeleportProviderProps {
   playsInline?: boolean;
   controls?: boolean;
   videoClassName?: string;
+  /** Enable smooth GPU-accelerated FLIP flight animation when <video> teleports between slots (default: true) */
+  animateTeleport?: boolean;
+  /** Flight animation duration in ms (default: 380) */
+  teleportDurationMs?: number;
   /** Called once when the persistent <video> DOM element is created (ideal for hls.js / analytics) */
   onVideoReady?: (video: HTMLVideoElement) => void | (() => void);
   onTeleport?: (fromSlotId: string | null, toSlotId: string | null) => void;
@@ -64,6 +68,8 @@ export function VideoTeleportProvider({
   playsInline = true,
   controls = false,
   videoClassName,
+  animateTeleport = true,
+  teleportDurationMs = 380,
   onVideoReady,
   onTeleport,
 }: VideoTeleportProviderProps): React.JSX.Element {
@@ -109,7 +115,10 @@ export function VideoTeleportProvider({
     const nextSlotId = targetSlot ? targetSlot.id : null;
     const prevSlotId = activeSlotIdRef.current;
 
-    const { moved, usedMoveBefore } = reparentVideoElement(video, targetContainer);
+    const { moved, usedMoveBefore } = reparentVideoElement(video, targetContainer, {
+      animate: animateTeleport && Boolean(targetSlot) && prevSlotId !== null,
+      durationMs: teleportDurationMs,
+    });
     const mountedSlotIds = [...slotsRef.current.keys()];
 
     if (moved || prevSlotId !== nextSlotId) {
@@ -133,7 +142,7 @@ export function VideoTeleportProvider({
           : { ...prev, mountedSlotIds },
       );
     }
-  }, [store]);
+  }, [store, animateTeleport, teleportDurationMs]);
 
   useLayoutEffect(() => {
     const parking = parkingRef.current;

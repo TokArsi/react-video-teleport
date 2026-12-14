@@ -98,6 +98,7 @@ body {
 }
 
 .segmented button {
+  position: relative;
   appearance: none;
   border: none;
   background: transparent;
@@ -107,7 +108,7 @@ body {
   padding: 6px 13px;
   border-radius: 6px;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: color 140ms ease;
 }
 
 .segmented button:hover {
@@ -115,9 +116,21 @@ body {
 }
 
 .segmented button[data-active="true"] {
-  background: var(--surface);
   color: var(--ink);
+}
+
+.segmented-pill {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  border-radius: 6px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  z-index: 0;
+}
+
+.segmented-label {
+  position: relative;
+  z-index: 1;
 }
 
 .stage-card {
@@ -227,6 +240,18 @@ body {
   border-radius: 50%;
   background: var(--live);
   display: inline-block;
+  animation: live-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
 }
 
 .lesson-notes {
