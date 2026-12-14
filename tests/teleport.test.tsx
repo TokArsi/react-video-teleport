@@ -18,6 +18,8 @@ import {
   VideoTeleportProvider,
   reparentVideoElement,
   resolveActiveSlot,
+  useVideoActions,
+  useVideoSelector,
   useVideoTeleport,
   type SlotEntry,
 } from "../src/index.js";
@@ -146,5 +148,63 @@ describe("VideoTeleportProvider & VideoSlot", () => {
       </VideoTeleportProvider>,
     );
     expect(getByTestId("active").textContent).toBe("mini");
+  });
+
+  it("causes ZERO re-renders on activeSlot subscribers during 50 high-frequency timeupdate ticks", () => {
+    let slotObserverRenders = 0;
+    let timeObserverRenders = 0;
+    let capturedVideo: HTMLVideoElement | null = null;
+    const onCleanup = vi.fn();
+
+    function SlotObserver() {
+      slotObserverRenders += 1;
+      const activeSlotId = useVideoSelector((s) => s.activeSlotId);
+      return <span data-testid="slot-obs">{activeSlotId}</span>;
+    }
+
+    function TimeObserver() {
+      timeObserverRenders += 1;
+      const currentTime = useVideoSelector((s) => s.currentTime);
+      return <span data-testid="time-obs">{currentTime}</span>;
+    }
+
+    function ActionOnly() {
+      const actions = useVideoActions();
+      capturedVideo = actions.getVideoElement();
+      return null;
+    }
+
+    const { getByTestId, unmount } = render(
+      <VideoTeleportProvider
+        onVideoReady={(video) => {
+          capturedVideo = video;
+          return onCleanup;
+        }}
+      >
+        <VideoSlot id="hero" priority={10} />
+        <SlotObserver />
+        <TimeObserver />
+        <ActionOnly />
+      </VideoTeleportProvider>,
+    );
+
+    const rendersBeforeTicks = slotObserverRenders;
+    const timeRendersBefore = timeObserverRenders;
+    expect(capturedVideo).toBeInstanceOf(HTMLVideoElement);
+
+    act(() => {
+      for (let t = 1; t <= 50; t++) {
+        capturedVideo!.currentTime = t;
+        capturedVideo!.dispatchEvent(new Event("timeupdate"));
+      }
+    });
+
+    expect(getByTestId("time-obs").textContent).toBe("50");
+    expect(timeObserverRenders).toBeGreaterThan(timeRendersBefore);
+    // Critical assertion: narrow selector prevents ANY re-render on timeupdate!
+    expect(slotObserverRenders).toBe(rendersBeforeTicks);
+
+    unmount();
+    expect(onCleanup).toHaveBeenCalledTimes(1);
   });
 });

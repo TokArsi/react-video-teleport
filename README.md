@@ -11,7 +11,8 @@ In LMS, video, and podcast apps, navigating from a Lesson page to a Course Catal
 1. **Single persistent `<video>` DOM node:** `<VideoTeleportProvider>` creates one `<video>` element once and parks it in an off-screen connected host whenever no slot is mounted.
 2. **Atomic DOM reparenting (`Element.prototype.moveBefore`):** Uses the modern DOM atomic move API (Chrome 133+) to move the live `<video>` node across containers without pausing playback, with automatic fallback to `appendChild` + playback-state preservation on older browsers.
 3. **Priority-based slot resolution:** Mount `<VideoSlot id="lesson-hero" priority={10} />` and `<VideoSlot id="mini-player" priority={1} />`. When the user leaves the lesson page, `"lesson-hero"` unmounts and the exact same `<video>` node automatically teleports into `"mini-player"` with zero stream reload.
-4. **Full reactive control hook (`useVideoTeleport`):** Play/pause, seek, volume/mute, playback rate, Picture-in-Picture (`togglePiP`), explicit slot pinning (`pinSlot`), and `onTeleport` analytics callbacks.
+4. **Zero-rerender selector store (`useSyncExternalStore`):** `<VideoSlot>` subscribes only to `s => s.activeSlotId === id`, so 4×/sec `timeupdate` ticks trigger **zero re-renders** on slots or unrelated controls. Use `useVideoSelector` + `useVideoActions` for fine-grained subscriptions.
+5. **External engine hook (`onVideoReady`):** Attach `hls.js`, `dash.js`, or custom analytics directly to the persistent `<video>` DOM element once on mount, with automatic cleanup support.
 
 ---
 

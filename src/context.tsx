@@ -6,32 +6,17 @@ import React, {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
+  useSyncExternalStore,
 } from "react";
 
 import { reparentVideoElement } from "./reparent.js";
 import { resolveActiveSlot, type SlotEntry } from "./slot-registry.js";
+import { createTeleportStore, type TeleportStore, type VideoPlaybackState } from "./store.js";
 
-export interface VideoPlaybackState {
-  src: string | null;
-  hasMediaStream: boolean;
-  isPlaying: boolean;
-  currentTime: number;
-  duration: number;
-  volume: number;
-  muted: boolean;
-  playbackRate: number;
-  isPiP: boolean;
-  activeSlotId: string | null;
-  pinnedSlotId: string | null;
-  mountedSlotIds: string[];
-  teleportCount: number;
-  lastMoveUsedAtomicApi: boolean;
-}
+export type { VideoPlaybackState } from "./store.js";
 
-export interface VideoTeleportContextValue {
-  state: VideoPlaybackState;
-  videoElement: HTMLVideoElement | null;
+export interface VideoTeleportActions {
+  getVideoElement: () => HTMLVideoElement | null;
   loadSource: (src: string, options?: { autoplay?: boolean; poster?: string }) => void;
   setMediaStream: (stream: MediaStream | null, options?: { autoplay?: boolean }) => void;
   play: () => Promise<void>;
@@ -48,7 +33,17 @@ export interface VideoTeleportContextValue {
   unregisterSlot: (id: string, container: HTMLElement) => void;
 }
 
-const VideoTeleportContext = createContext<VideoTeleportContextValue | null>(null);
+export interface VideoTeleportContextValue extends VideoTeleportActions {
+  state: VideoPlaybackState;
+  videoElement: HTMLVideoElement | null;
+}
+
+interface InternalContextValue {
+  store: TeleportStore;
+  actions: VideoTeleportActions;
+}
+
+const InternalTeleportContext = createContext<InternalContextValue | null>(null);
 
 export interface VideoTeleportProviderProps {
   children: React.ReactNode;
@@ -57,6 +52,8 @@ export interface VideoTeleportProviderProps {
   playsInline?: boolean;
   controls?: boolean;
   videoClassName?: string;
+  /** Called once when the persistent <video> DOM element is created (ideal for hls.js / analytics) */
+  onVideoReady?: (video: HTMLVideoElement) => void | (() => void);
   onTeleport?: (fromSlotId: string | null, toSlotId: string | null) => void;
 }
 
@@ -67,6 +64,7 @@ export function VideoTeleportProvider({
   playsInline = true,
   controls = false,
   videoClassName,
+  onVideoReady,
   onTeleport,
 }: VideoTeleportProviderProps): React.JSX.Element {
   const parkingRef = useRef<HTMLDivElement | null>(null);
@@ -76,24 +74,30 @@ export function VideoTeleportProvider({
   const activeSlotIdRef = useRef<string | null>(null);
   const pinnedSlotIdRef = useRef<string | null>(null);
   const onTeleportRef = useRef(onTeleport);
+  const onVideoReadyRef = useRef(onVideoReady);
   onTeleportRef.current = onTeleport;
+  onVideoReadyRef.current = onVideoReady;
 
-  const [state, setState] = useState<VideoPlaybackState>({
-    src: initialSrc ?? null,
-    hasMediaStream: false,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 0,
-    volume: 1,
-    muted: initialMuted,
-    playbackRate: 1,
-    isPiP: false,
-    activeSlotId: null,
-    pinnedSlotId: null,
-    mountedSlotIds: [],
-    teleportCount: 0,
-    lastMoveUsedAtomicApi: false,
-  });
+  const storeRef = useRef<TeleportStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createTeleportStore({
+      src: initialSrc ?? null,
+      hasMediaStream: false,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+      volume: 1,
+      muted: initialMuted,
+      playbackRate: 1,
+      isPiP: false,
+      activeSlotId: null,
+      pinnedSlotId: null,
+      mountedSlotIds: [],
+      teleportCount: 0,
+      lastMoveUsedAtomicApi: false,
+    });
+  }
+  const store = storeRef.current;
 
   const syncSlotAttachment = useCallback(() => {
     const video = videoRef.current;
@@ -113,7 +117,7 @@ export function VideoTeleportProvider({
       if (prevSlotId !== nextSlotId) {
         onTeleportRef.current?.(prevSlotId, nextSlotId);
       }
-      setState((prev) => ({
+      store.setState((prev) => ({
         ...prev,
         activeSlotId: nextSlotId,
         pinnedSlotId: pinnedSlotIdRef.current,
@@ -122,16 +126,15 @@ export function VideoTeleportProvider({
         lastMoveUsedAtomicApi: moved ? usedMoveBefore : prev.lastMoveUsedAtomicApi,
       }));
     } else {
-      setState((prev) =>
+      store.setState((prev) =>
         prev.mountedSlotIds.length === mountedSlotIds.length &&
         prev.mountedSlotIds.every((id, i) => id === mountedSlotIds[i])
           ? prev
           : { ...prev, mountedSlotIds },
       );
     }
-  }, []);
+  }, [store]);
 
-  // Create persistent <video> element once on mount
   useLayoutEffect(() => {
     const parking = parkingRef.current;
     if (!parking) return;
@@ -150,18 +153,24 @@ export function VideoTeleportProvider({
     parking.appendChild(video);
     videoRef.current = video;
 
-    const handlePlay = () => setState((s) => ({ ...s, isPlaying: true }));
-    const handlePause = () => setState((s) => ({ ...s, isPlaying: false }));
+    const handlePlay = () => store.setState((s) => (s.isPlaying ? s : { ...s, isPlaying: true }));
+    const handlePause = () => store.setState((s) => (!s.isPlaying ? s : { ...s, isPlaying: false }));
     const handleTime = () =>
-      setState((s) => ({
-        ...s,
-        currentTime: video.currentTime,
-        duration: Number.isFinite(video.duration) ? video.duration : s.duration,
-      }));
-    const handleVolume = () => setState((s) => ({ ...s, volume: video.volume, muted: video.muted }));
-    const handleRate = () => setState((s) => ({ ...s, playbackRate: video.playbackRate }));
-    const handleEnterPiP = () => setState((s) => ({ ...s, isPiP: true }));
-    const handleLeavePiP = () => setState((s) => ({ ...s, isPiP: false }));
+      store.setState((s) => {
+        const nextDuration = Number.isFinite(video.duration) ? video.duration : s.duration;
+        if (s.currentTime === video.currentTime && s.duration === nextDuration) return s;
+        return { ...s, currentTime: video.currentTime, duration: nextDuration };
+      });
+    const handleVolume = () =>
+      store.setState((s) =>
+        s.volume === video.volume && s.muted === video.muted
+          ? s
+          : { ...s, volume: video.volume, muted: video.muted },
+      );
+    const handleRate = () =>
+      store.setState((s) => (s.playbackRate === video.playbackRate ? s : { ...s, playbackRate: video.playbackRate }));
+    const handleEnterPiP = () => store.setState((s) => (s.isPiP ? s : { ...s, isPiP: true }));
+    const handleLeavePiP = () => store.setState((s) => (!s.isPiP ? s : { ...s, isPiP: false }));
 
     video.addEventListener("play", handlePlay);
     video.addEventListener("pause", handlePause);
@@ -172,9 +181,11 @@ export function VideoTeleportProvider({
     video.addEventListener("enterpictureinpicture", handleEnterPiP);
     video.addEventListener("leavepictureinpicture", handleLeavePiP);
 
+    const cleanupExternal = onVideoReadyRef.current?.(video);
     syncSlotAttachment();
 
     return () => {
+      if (typeof cleanupExternal === "function") cleanupExternal();
       video.removeEventListener("play", handlePlay);
       video.removeEventListener("pause", handlePause);
       video.removeEventListener("timeupdate", handleTime);
@@ -192,7 +203,6 @@ export function VideoTeleportProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync dynamic controls/className props
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -200,151 +210,96 @@ export function VideoTeleportProvider({
     if (videoClassName !== undefined) video.className = videoClassName;
   }, [controls, videoClassName]);
 
-  const registerSlot = useCallback(
-    (id: string, container: HTMLElement, priority: number) => {
-      orderSeqRef.current += 1;
-      slotsRef.current.set(id, { id, container, priority, order: orderSeqRef.current });
-      syncSlotAttachment();
-    },
-    [syncSlotAttachment],
-  );
-
-  const unregisterSlot = useCallback(
-    (id: string, container: HTMLElement) => {
-      const existing = slotsRef.current.get(id);
-      if (existing && existing.container === container) {
-        slotsRef.current.delete(id);
-        syncSlotAttachment();
-      }
-    },
-    [syncSlotAttachment],
-  );
-
-  const loadSource = useCallback((src: string, options?: { autoplay?: boolean; poster?: string }) => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.srcObject = null;
-    video.src = src;
-    if (options?.poster !== undefined) video.poster = options.poster;
-    setState((s) => ({ ...s, src, hasMediaStream: false, currentTime: 0 }));
-    if (options?.autoplay) {
-      void video.play().catch(() => {});
-    }
-  }, []);
-
-  const setMediaStream = useCallback((stream: MediaStream | null, options?: { autoplay?: boolean }) => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (stream) video.removeAttribute("src");
-    video.srcObject = stream;
-    setState((s) => ({ ...s, src: null, hasMediaStream: Boolean(stream) }));
-    if (stream && options?.autoplay) {
-      void video.play().catch(() => {});
-    }
-  }, []);
-
-  const play = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video) return;
-    await video.play();
-  }, []);
-
-  const pause = useCallback(() => {
-    videoRef.current?.pause();
-  }, []);
-
-  const togglePlay = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) await video.play();
-    else video.pause();
-  }, []);
-
-  const seek = useCallback((seconds: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const clamped = Math.max(0, Number.isFinite(video.duration) ? Math.min(seconds, video.duration) : seconds);
-    video.currentTime = clamped;
-    setState((s) => ({ ...s, currentTime: clamped }));
-  }, []);
-
-  const setVolume = useCallback((volume: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const clamped = Math.max(0, Math.min(1, volume));
-    video.volume = clamped;
-    if (clamped > 0 && video.muted) video.muted = false;
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = !video.muted;
-  }, []);
-
-  const setPlaybackRate = useCallback((rate: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.playbackRate = Math.max(0.25, Math.min(4, rate));
-  }, []);
-
-  const togglePiP = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video || typeof document === "undefined") return;
-    if (document.pictureInPictureElement) {
-      await document.exitPictureInPicture();
-    } else if (typeof video.requestPictureInPicture === "function") {
-      await video.requestPictureInPicture();
-    }
-  }, []);
-
-  const pinSlot = useCallback(
-    (slotId: string | null) => {
-      pinnedSlotIdRef.current = slotId;
-      syncSlotAttachment();
-    },
-    [syncSlotAttachment],
-  );
-
-  const value = useMemo<VideoTeleportContextValue>(
+  const actions = useMemo<VideoTeleportActions>(
     () => ({
-      state,
-      videoElement: videoRef.current,
-      loadSource,
-      setMediaStream,
-      play,
-      pause,
-      togglePlay,
-      seek,
-      setVolume,
-      toggleMute,
-      setPlaybackRate,
-      togglePiP,
-      pinSlot,
-      registerSlot,
-      unregisterSlot,
+      getVideoElement: () => videoRef.current,
+      registerSlot: (id, container, priority) => {
+        orderSeqRef.current += 1;
+        slotsRef.current.set(id, { id, container, priority, order: orderSeqRef.current });
+        syncSlotAttachment();
+      },
+      unregisterSlot: (id, container) => {
+        const existing = slotsRef.current.get(id);
+        if (existing && existing.container === container) {
+          slotsRef.current.delete(id);
+          syncSlotAttachment();
+        }
+      },
+      loadSource: (src, options) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = null;
+        video.src = src;
+        if (options?.poster !== undefined) video.poster = options.poster;
+        store.setState((s) => ({ ...s, src, hasMediaStream: false, currentTime: 0 }));
+        if (options?.autoplay) void video.play().catch(() => {});
+      },
+      setMediaStream: (stream, options) => {
+        const video = videoRef.current;
+        if (!video) return;
+        if (stream) video.removeAttribute("src");
+        video.srcObject = stream;
+        store.setState((s) => ({ ...s, src: null, hasMediaStream: Boolean(stream) }));
+        if (stream && options?.autoplay) void video.play().catch(() => {});
+      },
+      play: async () => {
+        await videoRef.current?.play();
+      },
+      pause: () => {
+        videoRef.current?.pause();
+      },
+      togglePlay: async () => {
+        const video = videoRef.current;
+        if (!video) return;
+        if (video.paused) await video.play();
+        else video.pause();
+      },
+      seek: (seconds) => {
+        const video = videoRef.current;
+        if (!video) return;
+        const clamped = Math.max(0, Number.isFinite(video.duration) ? Math.min(seconds, video.duration) : seconds);
+        video.currentTime = clamped;
+        store.setState((s) => ({ ...s, currentTime: clamped }));
+      },
+      setVolume: (volume) => {
+        const video = videoRef.current;
+        if (!video) return;
+        const clamped = Math.max(0, Math.min(1, volume));
+        video.volume = clamped;
+        if (clamped > 0 && video.muted) video.muted = false;
+      },
+      toggleMute: () => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.muted = !video.muted;
+      },
+      setPlaybackRate: (rate) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.playbackRate = Math.max(0.25, Math.min(4, rate));
+      },
+      togglePiP: async () => {
+        const video = videoRef.current;
+        if (!video || typeof document === "undefined") return;
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else if (typeof video.requestPictureInPicture === "function") {
+          await video.requestPictureInPicture();
+        }
+      },
+      pinSlot: (slotId) => {
+        pinnedSlotIdRef.current = slotId;
+        syncSlotAttachment();
+      },
     }),
-    [
-      state,
-      loadSource,
-      setMediaStream,
-      play,
-      pause,
-      togglePlay,
-      seek,
-      setVolume,
-      toggleMute,
-      setPlaybackRate,
-      togglePiP,
-      pinSlot,
-      registerSlot,
-      unregisterSlot,
-    ],
+    [store, syncSlotAttachment],
   );
+
+  // Context value identity is completely stable — provider never re-renders children on state ticks
+  const internalValue = useMemo<InternalContextValue>(() => ({ store, actions }), [store, actions]);
 
   return (
-    <VideoTeleportContext.Provider value={value}>
-      {/* Hidden parking container keeps the <video> connected in DOM when no slot is mounted */}
+    <InternalTeleportContext.Provider value={internalValue}>
       <div
         ref={parkingRef}
         data-video-teleport-parking="true"
@@ -361,16 +316,50 @@ export function VideoTeleportProvider({
         }}
       />
       {children}
-    </VideoTeleportContext.Provider>
+    </InternalTeleportContext.Provider>
   );
 }
 
-export function useVideoTeleport(): VideoTeleportContextValue {
-  const ctx = useContext(VideoTeleportContext);
+function useInternalContext(): InternalContextValue {
+  const ctx = useContext(InternalTeleportContext);
   if (!ctx) {
-    throw new Error("useVideoTeleport must be used within a <VideoTeleportProvider>.");
+    throw new Error("VideoTeleport hooks and <VideoSlot> must be used within a <VideoTeleportProvider>.");
   }
   return ctx;
+}
+
+/**
+ * Subscribe to a narrow slice of playback state via `useSyncExternalStore`.
+ * Components only re-render when the selected value actually changes (`Object.is`).
+ */
+export function useVideoSelector<T>(selector: (state: VideoPlaybackState) => T): T {
+  const { store } = useInternalContext();
+  return useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getSnapshot()),
+    () => selector(store.getSnapshot()),
+  );
+}
+
+/**
+ * Stable playback actions without subscribing to any playback state changes.
+ */
+export function useVideoActions(): VideoTeleportActions {
+  return useInternalContext().actions;
+}
+
+/**
+ * Convenience hook returning full playback state + actions.
+ * Prefer `useVideoSelector` + `useVideoActions` in performance-critical UI.
+ */
+export function useVideoTeleport(): VideoTeleportContextValue {
+  const { actions } = useInternalContext();
+  const state = useVideoSelector((s) => s);
+  return {
+    ...actions,
+    state,
+    videoElement: actions.getVideoElement(),
+  };
 }
 
 export interface VideoSlotProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "children"> {
@@ -389,9 +378,10 @@ export function VideoSlot({
   style,
   ...divProps
 }: VideoSlotProps): React.JSX.Element {
-  const { state, registerSlot, unregisterSlot } = useVideoTeleport();
+  const { registerSlot, unregisterSlot } = useVideoActions();
+  // Narrow subscription: <VideoSlot> NEVER re-renders on timeupdate, volume, or playback ticks
+  const isActive = useVideoSelector((s) => s.activeSlotId === id);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const isActive = state.activeSlotId === id;
 
   useLayoutEffect(() => {
     const el = hostRef.current;
