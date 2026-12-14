@@ -3,6 +3,7 @@ import path from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  base: "./",
   root: path.resolve(__dirname),
   plugins: [react()],
   build: {

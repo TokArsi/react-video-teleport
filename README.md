@@ -1,5 +1,7 @@
 # react-video-teleport
 
+**[Live Interactive Demo →](https://tokarsi.github.io/react-video-teleport/)**
+
 Zero-dependency React 18/19 library for **seamless DOM teleportation of a single persistent `<video>` element** across arbitrary UI slots (lesson hero ↔ floating mini-player ↔ route transitions) without unmounting or reloading the media stream.
 
 ## The Problem
