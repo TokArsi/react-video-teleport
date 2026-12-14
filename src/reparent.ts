@@ -46,6 +46,11 @@ export function reparentVideoElement(
 
   const shouldAnimate = Boolean(options.animate) && !prefersReducedMotion();
   const firstRect = shouldAnimate ? measureVisibleRect(video) : null;
+  const sourceOuter = video.parentElement?.parentElement;
+  const firstRadius =
+    shouldAnimate && sourceOuter && typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+      ? window.getComputedStyle(sourceOuter).borderRadius || "0px"
+      : "0px";
   const wasPlaying = !video.paused && !video.ended;
   const targetWithMove = target as ElementWithMoveBefore;
   let usedMoveBefore = false;
@@ -84,6 +89,10 @@ export function reparentVideoElement(
         // Temporarily unclip immediate slot wrappers during flight so the flying video stays visible
         const slotOuter = target.parentElement;
         const dockAncestor = slotOuter?.closest?.("[data-video-teleport-unclip]") as HTMLElement | null;
+        const lastRadius =
+          slotOuter && typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+            ? window.getComputedStyle(slotOuter).borderRadius || "0px"
+            : "0px";
         const prevSlotOverflow = slotOuter?.style.overflow ?? "";
         const prevSlotZ = slotOuter?.style.zIndex ?? "";
         const prevDockOverflow = dockAncestor?.style.overflow ?? "";
@@ -101,13 +110,13 @@ export function reparentVideoElement(
             {
               transformOrigin: "top left",
               transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
-              borderRadius: "14px",
-              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.28)",
+              borderRadius: firstRadius,
+              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.18)",
             },
             {
               transformOrigin: "top left",
               transform: "translate3d(0, 0, 0) scale(1, 1)",
-              borderRadius: "0px",
+              borderRadius: lastRadius,
               boxShadow: "0 0 0 rgba(0, 0, 0, 0)",
             },
           ],

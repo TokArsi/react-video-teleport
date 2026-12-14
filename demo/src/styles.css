@@ -144,7 +144,8 @@ body {
 .hero-slot {
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #141413;
+  background: var(--surface-subtle);
+  border-radius: 13px 13px 0 0;
   transition: background 180ms ease;
 }
 
@@ -429,5 +430,6 @@ body {
 .mini-slot {
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #141413;
+  background: var(--surface-subtle);
+  border-radius: 0 0 11px 11px;
 }
